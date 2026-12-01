@@ -137,6 +137,7 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
       const imported = await onImport(url);
       setTitle(imported.title);
       setDescription(imported.description);
+      setCategory(imported.category);
       setPrepMinutes(imported.prep_minutes === null ? "" : String(imported.prep_minutes));
       setDraftIngredients(normalizeIngredientDrafts(imported.ingredients.map((ingredient) => ({
         name: ingredient.name,
@@ -253,8 +254,8 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
     );
     const cleanSteps = recipeStepsForSave(steps, ingredientIndexMap);
 
-    if (!title.trim() || cleanIngredients.length === 0 || cleanSteps.length === 0) {
-      setFormError("Bitte gib einen Titel, mindestens eine Zutat und einen Zubereitungsschritt ein.");
+    if (!title.trim()) {
+      setFormError("Bitte gib einen Rezeptnamen ein.");
       return;
     }
     if (sourceUrl.trim()) {
@@ -357,7 +358,7 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
         {importing ? <LoaderCircle size={16} /> : <Download size={16} />}
         {importing ? "Rezept wird gelesen …" : "Rezeptangaben aus Link übernehmen"}
       </button>
-      <small className="field-help">Übernimmt Titel, Beschreibung, Zubereitungszeit, Zutaten und Schritte und ersetzt diese aktuellen Eingaben.</small>
+      <small className="field-help">Übernimmt Titel, Beschreibung, Kategorie, Zubereitungszeit, Zutaten und Schritte und ersetzt diese aktuellen Eingaben.</small>
       {importError && <p className="form-error" role="alert">{importError}</p>}
       <label className="field-label">
         Rezeptbild hochladen

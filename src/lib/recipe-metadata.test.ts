@@ -10,6 +10,7 @@ describe("recipe metadata import", () => {
           "@type": "Recipe",
           name: "Rahmfladen",
           description: "Ein feines Rezept.",
+          recipeCategory: "Warm",
           prepTime: "PT20M",
           recipeYield: ["1", "1 Portion"],
           recipeIngredient: [
@@ -34,6 +35,7 @@ describe("recipe metadata import", () => {
     expect(extractRecipeMetadata(html)).toEqual({
       title: "Rahmfladen",
       description: "Ein feines Rezept.",
+      category: "Warm",
       prep_minutes: 20,
       ingredients: [
         { name: "Hefe", quantity: 40, unit: "g" },
@@ -67,6 +69,7 @@ describe("recipe metadata import", () => {
     const html = `<script type="application/ld+json">${JSON.stringify({
       "@type": "Recipe",
       name: "Kleiner Kuchen",
+      recipeCategory: ["Dessert", "Backen"],
       recipeYield: "1 1/2 Portionen",
       recipeIngredient: ["3 EL Öl"],
     })}</script>`;
@@ -74,6 +77,7 @@ describe("recipe metadata import", () => {
     expect(extractRecipeMetadata(html)).toEqual({
       title: "Kleiner Kuchen",
       description: "",
+      category: "Dessert, Backen",
       prep_minutes: null,
       ingredients: [{ name: "Öl", quantity: 8, unit: "EL" }],
       steps: [],

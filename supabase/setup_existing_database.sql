@@ -304,10 +304,8 @@ begin
   then
     raise exception 'Recipe ingredients and optional steps must be arrays' using errcode = '22023';
   end if;
-  if jsonb_array_length(recipe_payload -> 'ingredients') = 0
-    or length(btrim(coalesce(recipe_payload ->> 'title', ''))) not between 1 and 120
-  then
-    raise exception 'Recipe title and ingredients are required' using errcode = '22023';
+  if length(btrim(coalesce(recipe_payload ->> 'title', ''))) not between 1 and 120 then
+    raise exception 'Recipe title is required' using errcode = '22023';
   end if;
 
   if target_recipe_id is null then
