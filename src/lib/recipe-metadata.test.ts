@@ -89,4 +89,37 @@ describe("recipe metadata import", () => {
     expect(extractRecipeMetadata('<script type="application/ld+json">{"@type":"Recipe","name":"Incomplete"}</script>'))
       .toBeNull();
   });
+
+  it("extracts ingredients and instructions from Chefkoch's printable recipe page", () => {
+    const html = `
+      <h1>Mittelalterliche Rahmfladen</h1>
+      <p>Für <strong>1</strong> Portionen</p>
+      <table>
+        <tr class="ds-ingredients-table__tr">
+          <td><div>10<!--[--> g<!--]--></div></td>
+          <td><span class="ds-ingredients-table__ingredient-name">Hefe</span></td>
+        </tr>
+        <tr class="ds-ingredients-table__tr">
+          <td><div>etwas</div></td>
+          <td><span class="ds-ingredients-table__ingredient-name">Wasser, lauwarmes</span></td>
+        </tr>
+      </table>
+      <div class="ds-preparation-times__time">20 Min.</div>
+      <div class="ds-preparation-times__title">Arbeitszeit</div>
+      <span data-testid="recipe-instruction">Teig anrühren.</span>
+      <span data-testid="recipe-instruction">Fladen backen.</span>
+    `;
+
+    expect(extractRecipeMetadata(html)).toEqual({
+      title: "Mittelalterliche Rahmfladen",
+      description: "",
+      category: "",
+      prep_minutes: 20,
+      ingredients: [
+        { name: "Hefe", quantity: 40, unit: "g" },
+        { name: "Wasser, lauwarmes", quantity: null, unit: "" },
+      ],
+      steps: ["Teig anrühren.", "Fladen backen."],
+    });
+  });
 });

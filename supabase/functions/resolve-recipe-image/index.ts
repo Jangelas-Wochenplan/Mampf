@@ -5,7 +5,7 @@ import { extractRecipeMetadata } from "../_shared/recipe-metadata.ts";
 const supabaseUrl = Deno.env.get("SUPABASE_URL");
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const appOrigin = Deno.env.get("APP_ORIGIN");
-const maxHeadBytes = 2 * 1024 * 1024;
+const maxHtmlBytes = 2 * 1024 * 1024;
 const maxRedirects = 3;
 const browserUserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -130,7 +130,7 @@ async function validatePublicUrl(rawUrl: string): Promise<URL> {
   return url;
 }
 
-async function readHtml(response: Response): Promise<string> {
+async function readHtml(response: Response, headOnly = true): Promise<string> {
   if (!response.body) return "";
 
   const reader = response.body.getReader();
@@ -143,13 +143,18 @@ async function readHtml(response: Response): Promise<string> {
     total += value.byteLength;
     html += decoder.decode(value, { stream: true });
     const headEnd = /<\/head\s*>/i.exec(html);
-    if (headEnd) {
+    if (headOnly && headEnd) {
       await reader.cancel();
       return html.slice(0, headEnd.index + headEnd[0].length);
     }
-    if (total > maxHeadBytes) {
+    if (total > maxHtmlBytes) {
       await reader.cancel();
-      throw new PreviewError("Der HTML-Kopf der Rezeptseite ist zu groß, um ein Titelbild auszulesen.", 413);
+      throw new PreviewError(
+        headOnly
+          ? "Der HTML-Kopf der Rezeptseite ist zu groß, um ein Titelbild auszulesen."
+          : "Die Rezeptseite ist zu groß, um die Rezeptangaben auszulesen.",
+        413,
+      );
     }
   }
 }
@@ -188,7 +193,7 @@ async function importRecipe(rawUrl: string) {
         throw new PreviewError("Der Link enthält keine lesbare Rezeptseite.", 422);
       }
 
-      const html = await readHtml(response);
+      const html = await readHtml(response, false);
       const recipe = extractRecipeMetadata(html);
       if (!recipe) {
         throw new PreviewError("Auf der Seite wurden keine strukturierten Rezeptangaben gefunden. Bitte trage die Daten manuell ein.", 422);
