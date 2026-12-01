@@ -124,6 +124,23 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState("");
 
+  function applyImportedRecipe(imported: RecipeImportData) {
+    setTitle(imported.title);
+    setDescription(imported.description);
+    setCategory(imported.category);
+    setPrepMinutes(imported.prep_minutes === null ? "" : String(imported.prep_minutes));
+    setDraftIngredients(normalizeIngredientDrafts(imported.ingredients.map((ingredient) => ({
+      name: ingredient.name,
+      quantity: ingredient.quantity === null ? "" : String(ingredient.quantity),
+      unit: ingredient.unit,
+    }))).ingredients);
+    setSteps(normalizeRecipeStepDrafts(imported.steps.map((instruction) => ({
+      instruction,
+      ingredients: [],
+    }))));
+    setFormError("");
+  }
+
   async function importFromLink() {
     const url = sourceUrl.trim();
     if (!url) {
@@ -135,20 +152,7 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
     setImportError("");
     try {
       const imported = await onImport(url);
-      setTitle(imported.title);
-      setDescription(imported.description);
-      setCategory(imported.category);
-      setPrepMinutes(imported.prep_minutes === null ? "" : String(imported.prep_minutes));
-      setDraftIngredients(normalizeIngredientDrafts(imported.ingredients.map((ingredient) => ({
-        name: ingredient.name,
-        quantity: ingredient.quantity === null ? "" : String(ingredient.quantity),
-        unit: ingredient.unit,
-      }))).ingredients);
-      setSteps(normalizeRecipeStepDrafts(imported.steps.map((instruction) => ({
-        instruction,
-        ingredients: [],
-      }))));
-      setFormError("");
+      applyImportedRecipe(imported);
     } catch (reason) {
       setImportError(reason instanceof Error ? reason.message : "Die Rezeptangaben konnten nicht übernommen werden.");
     } finally {
@@ -234,8 +238,62 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || importing) return;
     setFormError("");
-    const indexedIngredients = draftIngredients
+    setImportError("");
+
+    const source = sourceUrl.trim();
+    if (source) {
+      try {
+        const url = new URL(source);
+        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+          throw new Error("invalid recipe link");
+        }
+      } catch {
+        setFormError("Bitte gib einen gültigen HTTP- oder HTTPS-Link zum Rezept ein.");
+        return;
+      }
+    }
+
+    let submitTitle = title.trim();
+    let submitDescription = description.trim();
+    let submitCategory = category.trim();
+    let submitPrepMinutes = prepMinutes.trim();
+    let submitIngredients = draftIngredients;
+    let submitSteps = steps;
+
+    if (!submitTitle && source) {
+      setImporting(true);
+      try {
+        const imported = await onImport(source);
+        applyImportedRecipe(imported);
+        submitTitle = imported.title.trim();
+        submitDescription = imported.description.trim();
+        submitCategory = imported.category.trim();
+        submitPrepMinutes = imported.prep_minutes === null ? "" : String(imported.prep_minutes);
+        submitIngredients = normalizeIngredientDrafts(imported.ingredients.map((ingredient) => ({
+          name: ingredient.name,
+          quantity: ingredient.quantity === null ? "" : String(ingredient.quantity),
+          unit: ingredient.unit,
+        }))).ingredients;
+        submitSteps = normalizeRecipeStepDrafts(imported.steps.map((instruction) => ({
+          instruction,
+          ingredients: [],
+        })));
+      } catch (reason) {
+        setImportError(reason instanceof Error ? reason.message : "Die Rezeptangaben konnten nicht übernommen werden.");
+        return;
+      } finally {
+        setImporting(false);
+      }
+    }
+
+    if (!submitTitle) {
+      setFormError("Bitte gib einen Rezeptnamen ein.");
+      return;
+    }
+
+    const indexedIngredients = submitIngredients
       .map((ingredient, originalIndex) => ({
         originalIndex,
         ...ingredient,
@@ -252,30 +310,14 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
     const ingredientIndexMap = new Map(
       indexedIngredients.map((ingredient, index) => [ingredient.originalIndex, index]),
     );
-    const cleanSteps = recipeStepsForSave(steps, ingredientIndexMap);
-
-    if (!title.trim()) {
-      setFormError("Bitte gib einen Rezeptnamen ein.");
-      return;
-    }
-    if (sourceUrl.trim()) {
-      try {
-        const url = new URL(sourceUrl.trim());
-        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-          throw new Error("invalid recipe link");
-        }
-      } catch {
-        setFormError("Bitte gib einen gültigen HTTP- oder HTTPS-Link zum Rezept ein.");
-        return;
-      }
-    }
+    const cleanSteps = recipeStepsForSave(submitSteps, ingredientIndexMap);
 
     await onSave({
-      title: title.trim(),
-      description: description.trim(),
-      category: category.trim(),
-      source_url: sourceUrl.trim(),
-      prep_minutes: prepMinutes.trim(),
+      title: submitTitle,
+      description: submitDescription,
+      category: submitCategory,
+      source_url: source,
+      prep_minutes: submitPrepMinutes,
       servings: 4,
       image_file: imageFile,
       ingredients: cleanIngredients.map((ingredient) => ({
@@ -299,7 +341,7 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
       </div>
       <label className="field-label">
         Rezeptname
-        <input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={120} />
+        <input value={title} onChange={(event) => setTitle(event.target.value)} aria-required="true" maxLength={120} />
       </label>
       <div className="field-grid">
         <label className="field-label">
@@ -347,7 +389,7 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
           placeholder="https://beispiel.de/rezept"
           maxLength={2048}
         />
-        <small className="field-help">Du kannst die Rezeptangaben von Seiten mit strukturierten Rezeptdaten übernehmen. Das Titelbild wird beim Speichern über Microlink abgerufen.</small>
+        <small className="field-help">Der Import-Button übernimmt die Angaben sofort; beim Speichern mit leerem Rezeptnamen wird der Link automatisch zuerst importiert. Das Titelbild wird beim Speichern über Microlink abgerufen.</small>
       </label>
       <button
         type="button"
@@ -528,8 +570,8 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
           </button>
         )}
         <button type="button" className="button button-quiet" onClick={onCancel}>Abbrechen</button>
-        <button type="submit" className="button button-primary" disabled={busy}>
-          {busy ? "Wird gespeichert …" : initial ? "Änderungen speichern" : "Rezept speichern"}
+        <button type="submit" className="button button-primary" disabled={busy || importing}>
+          {busy ? "Wird gespeichert …" : importing ? "Rezept wird gelesen …" : initial ? "Änderungen speichern" : "Rezept speichern"}
         </button>
       </div>
     </form>
