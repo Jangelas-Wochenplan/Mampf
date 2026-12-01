@@ -341,7 +341,12 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
       </div>
       <label className="field-label">
         Rezeptname
-        <input value={title} onChange={(event) => setTitle(event.target.value)} aria-required="true" maxLength={120} />
+        <input
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          aria-required={!sourceUrl.trim()}
+          maxLength={120}
+        />
       </label>
       <div className="field-grid">
         <label className="field-label">
