@@ -101,10 +101,15 @@ function normalizeIngredientDrafts(ingredients: IngredientDraft[]) {
 
 export default function RecipeEditor({ initial, busy, error, onImport, onCancel, onSave, onDelete }: RecipeEditorProps) {
   const ingredients = initialIngredients(initial);
+  const initialImportedSourceUrl = initial?.source_url
+    && ((initial.recipe_ingredients?.length ?? 0) > 0 || (initial.recipe_steps?.length ?? 0) > 0)
+    ? initial.source_url
+    : "";
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [category, setCategory] = useState(initial?.category ?? "");
   const [sourceUrl, setSourceUrl] = useState(initial?.source_url ?? "");
+  const [importedSourceUrl, setImportedSourceUrl] = useState(initialImportedSourceUrl);
   const [prepMinutes, setPrepMinutes] = useState(
     initial?.prep_minutes === null || initial?.prep_minutes === undefined
       ? ""
@@ -124,10 +129,11 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState("");
 
-  function applyImportedRecipe(imported: RecipeImportData) {
+  function applyImportedRecipe(imported: RecipeImportData, importedUrl: string) {
     setTitle(imported.title);
     setDescription(imported.description);
     setCategory(imported.category);
+    setImportedSourceUrl(importedUrl);
     setPrepMinutes(imported.prep_minutes === null ? "" : String(imported.prep_minutes));
     setDraftIngredients(normalizeIngredientDrafts(imported.ingredients.map((ingredient) => ({
       name: ingredient.name,
@@ -152,7 +158,7 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
     setImportError("");
     try {
       const imported = await onImport(url);
-      applyImportedRecipe(imported);
+      applyImportedRecipe(imported, url);
     } catch (reason) {
       setImportError(reason instanceof Error ? reason.message : "Die Rezeptangaben konnten nicht übernommen werden.");
     } finally {
@@ -262,11 +268,11 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
     let submitIngredients = draftIngredients;
     let submitSteps = steps;
 
-    if (!submitTitle && source) {
+    if (source && (source !== importedSourceUrl || !submitTitle)) {
       setImporting(true);
       try {
         const imported = await onImport(source);
-        applyImportedRecipe(imported);
+        applyImportedRecipe(imported, source);
         submitTitle = imported.title.trim();
         submitDescription = imported.description.trim();
         submitCategory = imported.category.trim();
@@ -394,7 +400,7 @@ export default function RecipeEditor({ initial, busy, error, onImport, onCancel,
           placeholder="https://beispiel.de/rezept"
           maxLength={2048}
         />
-        <small className="field-help">Der Import-Button übernimmt die Angaben sofort; beim Speichern mit leerem Rezeptnamen wird der Link automatisch zuerst importiert. Das Titelbild wird beim Speichern über Microlink abgerufen.</small>
+        <small className="field-help">Ein neuer oder unvollständiger Link wird beim Speichern automatisch ausgelesen. Der Import-Button kann die Angaben vorher laden. Das Titelbild wird beim Speichern über Microlink abgerufen.</small>
       </label>
       <button
         type="button"
