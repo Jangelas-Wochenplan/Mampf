@@ -43,6 +43,7 @@ import {
   recipeImageStoragePath,
   RECIPE_IMAGE_BUCKET,
 } from "./lib/recipe-images";
+import type { RecipeImportData } from "./lib/recipe-metadata";
 import { isShoppingListComplete } from "./lib/shopping-archive";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import { readSavedDarkMode, saveDarkMode, UI_THEME } from "./lib/ui-themes";
@@ -930,6 +931,17 @@ export default function App() {
       }));
       await persistPlan(updated, "Wochenplan und Einkaufsliste wurden aktualisiert.");
     });
+  }
+
+  async function importRecipeFromLink(sourceUrl: string): Promise<RecipeImportData> {
+    if (!client) throw new Error("Supabase ist nicht verfügbar.");
+    const { data, error: importError } = await client.functions.invoke<{ recipe: RecipeImportData }>(
+      "resolve-recipe-image",
+      { body: { source_url: sourceUrl } },
+    );
+    if (importError) throw new Error(await functionErrorText(importError));
+    if (!data?.recipe) throw new Error("Die Rezeptseite enthält keine importierbaren Angaben.");
+    return data.recipe;
   }
 
   async function createRecipe(payload: RecipePayload) {
@@ -2059,6 +2071,7 @@ export default function App() {
               initial={editorRecipe ?? undefined}
               busy={busy}
               error={error}
+              onImport={importRecipeFromLink}
               onCancel={() => { setEditorOpen(false); setEditorRecipe(null); }}
               onSave={createRecipe}
               onDelete={editorRecipe ? () => deleteRecipe(editorRecipe) : undefined}
