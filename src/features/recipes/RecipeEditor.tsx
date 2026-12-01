@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Download, LoaderCircle, Plus, Trash2 } from "lucide-react";
 import { commonIngredientUnits, ingredientUnitGroups } from "../../lib/ingredient-units";
 import { isPantryImageCandidate } from "../../lib/pantry-images";
+import type { RecipeImportData } from "../../lib/recipe-metadata";
 import {
   normalizeRecipeStepDrafts,
   recipeStepsForSave,
@@ -40,6 +41,7 @@ interface RecipeEditorProps {
   initial?: Recipe;
   busy: boolean;
   error?: string;
+  onImport: (sourceUrl: string) => Promise<RecipeImportData>;
   onCancel: () => void;
   onSave: (payload: RecipePayload) => Promise<void>;
   onDelete?: () => Promise<void>;
@@ -97,7 +99,7 @@ function normalizeIngredientDrafts(ingredients: IngredientDraft[]) {
   };
 }
 
-export default function RecipeEditor({ initial, busy, error, onCancel, onSave, onDelete }: RecipeEditorProps) {
+export default function RecipeEditor({ initial, busy, error, onImport, onCancel, onSave, onDelete }: RecipeEditorProps) {
   const ingredients = initialIngredients(initial);
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
@@ -119,6 +121,39 @@ export default function RecipeEditor({ initial, busy, error, onCancel, onSave, o
     ),
   );
   const [formError, setFormError] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState("");
+
+  async function importFromLink() {
+    const url = sourceUrl.trim();
+    if (!url) {
+      setImportError("Bitte gib zuerst einen Rezeptlink ein.");
+      return;
+    }
+
+    setImporting(true);
+    setImportError("");
+    try {
+      const imported = await onImport(url);
+      setTitle(imported.title);
+      setDescription(imported.description);
+      setPrepMinutes(imported.prep_minutes === null ? "" : String(imported.prep_minutes));
+      setDraftIngredients(normalizeIngredientDrafts(imported.ingredients.map((ingredient) => ({
+        name: ingredient.name,
+        quantity: ingredient.quantity === null ? "" : String(ingredient.quantity),
+        unit: ingredient.unit,
+      }))).ingredients);
+      setSteps(normalizeRecipeStepDrafts(imported.steps.map((instruction) => ({
+        instruction,
+        ingredients: [],
+      }))));
+      setFormError("");
+    } catch (reason) {
+      setImportError(reason instanceof Error ? reason.message : "Die Rezeptangaben konnten nicht übernommen werden.");
+    } finally {
+      setImporting(false);
+    }
+  }
 
   useEffect(() => {
     if (!imageFile) {
@@ -303,12 +338,27 @@ export default function RecipeEditor({ initial, busy, error, onCancel, onSave, o
           inputMode="url"
           autoComplete="url"
           value={sourceUrl}
-          onChange={(event) => setSourceUrl(event.target.value)}
+          disabled={importing}
+          onChange={(event) => {
+            setSourceUrl(event.target.value);
+            setImportError("");
+          }}
           placeholder="https://beispiel.de/rezept"
           maxLength={2048}
         />
-        <small className="field-help">Ohne Upload wird das Titelbild über Microlink abgerufen, zugeschnitten und privat gespeichert. Instagram und private Beiträge blockieren das teils; dann bitte das Bild hochladen.</small>
+        <small className="field-help">Du kannst die Rezeptangaben von Seiten mit strukturierten Rezeptdaten übernehmen. Das Titelbild wird beim Speichern über Microlink abgerufen.</small>
       </label>
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => void importFromLink()}
+        disabled={busy || importing || !sourceUrl.trim()}
+      >
+        {importing ? <LoaderCircle size={16} /> : <Download size={16} />}
+        {importing ? "Rezept wird gelesen …" : "Rezeptangaben aus Link übernehmen"}
+      </button>
+      <small className="field-help">Übernimmt Titel, Beschreibung, Zubereitungszeit, Zutaten und Schritte und ersetzt diese aktuellen Eingaben.</small>
+      {importError && <p className="form-error" role="alert">{importError}</p>}
       <label className="field-label">
         Rezeptbild hochladen
         <input

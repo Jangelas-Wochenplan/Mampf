@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { extractRecipeImageUrl } from "../_shared/recipe-image-metadata.ts";
+import { extractRecipeMetadata } from "../_shared/recipe-metadata.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL");
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -153,6 +154,59 @@ async function readHtml(response: Response): Promise<string> {
   }
 }
 
+async function importRecipe(rawUrl: string) {
+  let pageUrl = await validatePublicUrl(rawUrl);
+  for (let redirectCount = 0; redirectCount <= maxRedirects; redirectCount += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(pageUrl, {
+        redirect: "manual",
+        headers: {
+          Accept: "text/html,application/xhtml+xml",
+          "Accept-Language": "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
+          "User-Agent": browserUserAgent,
+        },
+        signal: controller.signal,
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        await response.body?.cancel();
+        if (!location || redirectCount === maxRedirects) {
+          throw new PreviewError("Die Rezeptseite leitet zu oft weiter.", 422);
+        }
+        pageUrl = await validatePublicUrl(new URL(location, pageUrl).toString());
+        continue;
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new PreviewError("Die Rezeptseite konnte nicht geladen werden.", 422);
+      }
+      const contentType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+      if (!["text/html", "application/xhtml+xml"].includes(contentType)) {
+        await response.body?.cancel();
+        throw new PreviewError("Der Link enthält keine lesbare Rezeptseite.", 422);
+      }
+
+      const html = await readHtml(response);
+      const recipe = extractRecipeMetadata(html);
+      if (!recipe) {
+        throw new PreviewError("Auf der Seite wurden keine strukturierten Rezeptangaben gefunden. Bitte trage die Daten manuell ein.", 422);
+      }
+      return recipe;
+    } catch (error) {
+      if (error instanceof PreviewError) throw error;
+      if (error instanceof DOMException && error.name === "AbortError") {
+        throw new PreviewError("Die Rezeptseite hat nicht rechtzeitig geantwortet.", 504);
+      }
+      throw new PreviewError("Die Rezeptseite konnte nicht sicher geladen werden.", 502);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  throw new PreviewError("Die Rezeptseite leitet zu oft weiter.", 422);
+}
+
 function isInstagramPage(url: URL): boolean {
   const hostname = url.hostname.toLowerCase();
   return hostname === "instagram.com" || hostname.endsWith(".instagram.com");
@@ -250,8 +304,23 @@ Deno.serve(async (request) => {
     return respond({ error: "The request must contain valid JSON." }, 400);
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return respond({ error: "A recipe ID is required." }, 400);
+    return respond({ error: "A recipe ID or source URL is required." }, 400);
   }
+  const sourceUrl = "source_url" in body && typeof body.source_url === "string"
+    ? body.source_url.trim()
+    : "";
+  if (sourceUrl) {
+    if (sourceUrl.length > 2048) return respond({ error: "The recipe link is too long." }, 413);
+    try {
+      return respond({ recipe: await importRecipe(sourceUrl) });
+    } catch (error) {
+      const importError = error instanceof PreviewError
+        ? error
+        : new PreviewError("Die Rezeptangaben konnten nicht übernommen werden.", 502);
+      return respond({ error: importError.message }, importError.status);
+    }
+  }
+
   const recipeId = "recipe_id" in body && typeof body.recipe_id === "string" ? body.recipe_id : "";
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(recipeId)) {
     return respond({ error: "A valid recipe ID is required." }, 400);
