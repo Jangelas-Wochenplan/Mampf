@@ -1,6 +1,7 @@
 export interface ImportedRecipeMetadata {
   title: string;
   description: string;
+  category: string;
   prep_minutes: number | null;
   ingredients: Array<{ name: string; quantity: number | null; unit: string }>;
   steps: string[];
@@ -131,11 +132,15 @@ export function extractRecipeMetadata(html: string): ImportedRecipeMetadata | nu
       : [];
     const steps = collectInstructions(recipe.recipeInstructions);
     const title = cleanText(recipe.name);
+    const category = Array.isArray(recipe.recipeCategory)
+      ? recipe.recipeCategory.map(cleanText).filter(Boolean).join(", ")
+      : cleanText(recipe.recipeCategory);
 
     if (!title || (!ingredients.length && !steps.length)) continue;
     return {
       title,
       description: cleanText(recipe.description),
+      category,
       prep_minutes: parseDuration(recipe.prepTime),
       ingredients,
       steps,
