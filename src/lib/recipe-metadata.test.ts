@@ -96,7 +96,7 @@ describe("recipe metadata import", () => {
       <p>Für <strong>1</strong> Portionen</p>
       <table>
         <tr class="ds-ingredients-table__tr">
-          <td><div>10<!--[--> g<!--]--></div></td>
+          <td><div>10<!--[-->&nbsp;g<!--]--></div></td>
           <td><span class="ds-ingredients-table__ingredient-name">Hefe</span></td>
         </tr>
         <tr class="ds-ingredients-table__tr">

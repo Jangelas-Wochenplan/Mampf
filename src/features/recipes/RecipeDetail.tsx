@@ -4,6 +4,7 @@ import RecipeArtwork from "./RecipeArtwork";
 import { averageRating, ratingByUser } from "../../lib/ratings";
 import type { Recipe } from "../../types";
 import { formatQuantity } from "../../lib/format";
+import { useDialogFocus } from "../../hooks/use-dialog-focus";
 
 interface RecipeDetailProps {
   recipe: Recipe;
@@ -29,6 +30,7 @@ export default function RecipeDetail({
   onRate,
 }: RecipeDetailProps) {
   const [servings, setServings] = useState(4);
+  const dialogRef = useDialogFocus<HTMLElement>(onClose);
   const ingredients = recipe.recipe_ingredients.slice().sort((a, b) => a.sort_order - b.sort_order);
   const ratings = recipe.recipe_ratings ?? [];
   const average = averageRating(ratings);
@@ -42,6 +44,8 @@ export default function RecipeDetail({
         role="dialog"
         aria-modal="true"
         aria-labelledby="recipe-detail-title"
+        ref={dialogRef}
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
       >
         <button className="icon-button detail-close" onClick={onClose} aria-label="Schließen"><X size={20} /></button>

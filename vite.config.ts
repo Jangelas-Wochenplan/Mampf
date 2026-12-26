@@ -7,6 +7,6 @@ export default defineConfig({
   envPrefix: ["VITE_", "NEXT_PUBLIC_"],
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}", "supabase/**/*.test.ts"],
   },
 });

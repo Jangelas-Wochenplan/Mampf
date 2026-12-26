@@ -6,6 +6,7 @@ import { pantryErrorMessage } from "../../lib/pantry-errors";
 import { isPantryImageCandidate } from "../../lib/pantry-images";
 import type { PantryItem } from "../../types";
 import BarcodeScanner from "./BarcodeScanner";
+import { useDialogFocus } from "../../hooks/use-dialog-focus";
 
 export interface PantryItemSaveInput {
   id: string | null;
@@ -59,6 +60,8 @@ export default function PantryPage({ items, busy, onFindByBarcode, onSave, onDel
   const [search, setSearch] = useState("");
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const closeForm = () => setFormOpen(false);
+  const formDialogRef = useDialogFocus<HTMLElement>(closeForm, formOpen);
 
   useEffect(() => {
     if (!imageFile) {
@@ -254,7 +257,7 @@ export default function PantryPage({ items, busy, onFindByBarcode, onSave, onDel
 
       {formOpen && (
         <div className="modal-backdrop pantry-form-backdrop" role="presentation" onClick={() => setFormOpen(false)}>
-          <section className="pantry-form modal-card" role="dialog" aria-modal="true" aria-labelledby="pantry-form-title" onClick={(event) => event.stopPropagation()}>
+          <section className="pantry-form modal-card" role="dialog" aria-modal="true" aria-labelledby="pantry-form-title" ref={formDialogRef} tabIndex={-1} onClick={(event) => event.stopPropagation()}>
             <div className="pantry-modal-heading">
               <div><p className="eyebrow">Gemeinsamer Haushalt</p><h2 id="pantry-form-title">{editingItem ? "Vorrat bearbeiten" : "Vorrat hinzufügen"}</h2></div>
               <button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Schließen"><X size={20} /></button>
