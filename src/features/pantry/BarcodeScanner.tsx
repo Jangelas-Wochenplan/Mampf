@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Camera, Focus, ScanLine, X } from "lucide-react";
 import { isProductBarcodeFormat, StableBarcodeReader } from "../../lib/barcode-scan";
+import { useDialogFocus } from "../../hooks/use-dialog-focus";
 
 interface BarcodeDetectorApi {
   detect(source: HTMLVideoElement): Promise<Array<{ rawValue: string; format?: string }>>;
@@ -29,6 +30,7 @@ interface BarcodeScannerProps {
 
 export default function BarcodeScanner({ onDetected, onClose }: BarcodeScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const dialogRef = useDialogFocus<HTMLElement>(onClose);
   const onDetectedRef = useRef(onDetected);
   const focusTrackRef = useRef<MediaStreamTrack | null>(null);
   const focusModesRef = useRef<string[]>([]);
@@ -181,6 +183,8 @@ export default function BarcodeScanner({ onDetected, onClose }: BarcodeScannerPr
         role="dialog"
         aria-modal="true"
         aria-labelledby="pantry-scanner-title"
+        ref={dialogRef}
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="pantry-modal-heading">

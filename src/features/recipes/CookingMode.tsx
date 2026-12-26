@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check, CookingPot, X } from "lucide-react";
 import type { Recipe } from "../../types";
 import { formatQuantity } from "../../lib/format";
 import RecipeArtwork from "./RecipeArtwork";
+import { useDialogFocus } from "../../hooks/use-dialog-focus";
 
 interface CookingModeProps {
   recipe: Recipe;
@@ -13,12 +14,13 @@ export default function CookingMode({ recipe, onClose }: CookingModeProps) {
   const [stepIndex, setStepIndex] = useState(0);
   const [servings, setServings] = useState(4);
   const [done, setDone] = useState(false);
+  const dialogRef = useDialogFocus<HTMLDivElement>(onClose);
   const steps = recipe.recipe_steps.slice().sort((a, b) => a.position - b.position);
   const step = steps[stepIndex];
   const progress = steps.length ? ((stepIndex + 1) / steps.length) * 100 : 100;
 
   return (
-    <div className="cooking-overlay" role="dialog" aria-modal="true" aria-label="Kochmodus">
+    <div className="cooking-overlay" role="dialog" aria-modal="true" aria-label="Kochmodus" ref={dialogRef} tabIndex={-1}>
       <header className="cooking-topbar">
         <div className="cooking-brand"><span className="brand-mark">m</span><span>Kochmodus</span></div>
         <div className="cooking-recipe-name">

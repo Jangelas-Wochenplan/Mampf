@@ -51,8 +51,11 @@ import {
 } from "./lib/recipe-images";
 import type { RecipeImportData } from "./lib/recipe-metadata";
 import { isShoppingListComplete } from "./lib/shopping-archive";
+import { createSignedImageUrlMap } from "./lib/signed-image-urls";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import { readSavedDarkMode, saveDarkMode, UI_THEME } from "./lib/ui-themes";
+import { useDialogFocus } from "./hooks/use-dialog-focus";
+import { useSignedWorkspaceImages } from "./hooks/use-signed-workspace-images";
 import type { AppView, ArchivedShoppingList, Household, HouseholdRole, MealPlan, PantryItem, Recipe, ShoppingItem } from "./types";
 
 const PANTRY_IMAGE_BUCKET = "pantry-images";
@@ -469,6 +472,7 @@ function InviteDialog({
   onInvite: () => Promise<string>;
   busy: boolean;
 }) {
+  const dialogRef = useDialogFocus<HTMLElement>(onClose);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
@@ -494,7 +498,7 @@ function InviteDialog({
 
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <section className="invite-dialog modal-card" role="dialog" aria-modal="true" aria-labelledby="invite-title" onClick={(event) => event.stopPropagation()}>
+      <section className="invite-dialog modal-card" role="dialog" aria-modal="true" aria-labelledby="invite-title" ref={dialogRef} tabIndex={-1} onClick={(event) => event.stopPropagation()}>
         <button className="icon-button detail-close" onClick={onClose} aria-label="Schließen">×</button>
         <div className="invite-dialog-icon"><UsersRound size={22} /></div>
         {inviteUrl ? (
@@ -558,6 +562,7 @@ export default function App() {
   const [inviteRequiresPassword, setInviteRequiresPassword] = useState(false);
   const handledInviteTokens = useRef(new Set<string>());
   const [household, setHousehold] = useState<Household | null>(null);
+  const workspaceUserId = useRef<string | null>(null);
   const [role, setRole] = useState<HouseholdRole>("member");
   const [memberCount, setMemberCount] = useState(0);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -570,6 +575,7 @@ export default function App() {
   const [view, setView] = useState<AppView>("home");
   const [busy, setBusy] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
+  const [loadingPlan, setLoadingPlan] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [darkMode, setDarkMode] = useState(readSavedDarkMode);
@@ -583,6 +589,22 @@ export default function App() {
   const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
   const [cookingRecipe, setCookingRecipe] = useState<Recipe | null>(null);
   const [recipeSearch, setRecipeSearch] = useState("");
+  const closeRecipeEditor = () => {
+    setEditorOpen(false);
+    setEditorRecipe(null);
+  };
+  const editorDialogRef = useDialogFocus<HTMLDivElement>(closeRecipeEditor, editorOpen);
+  useSignedWorkspaceImages({
+    client,
+    householdId: household?.id,
+    recipeBucket: RECIPE_IMAGE_BUCKET,
+    pantryBucket: PANTRY_IMAGE_BUCKET,
+    recipes,
+    setRecipes,
+    pantryItems,
+    setPantryItems,
+    onError: (reason) => setError(errorText(reason)),
+  });
 
   useEffect(() => {
     document.documentElement.dataset.theme = UI_THEME.id;
@@ -626,9 +648,23 @@ export default function App() {
 
   useEffect(() => {
     if (!client || !session) {
+      workspaceUserId.current = null;
       setHousehold(null);
+      setRole("member");
+      setMemberCount(0);
+      setRecipes([]);
+      setPlan(null);
+      setShoppingItems([]);
       setPantryItems([]);
       setArchivedShoppingLists([]);
+      setSelectedRecipe(null);
+      setCookingRecipe(null);
+      setEditorOpen(false);
+      setEditorRecipe(null);
+      setInviteOpen(false);
+      setView("home");
+      setLoadingData(false);
+      setLoadingPlan(false);
       setWorkspaceReady(Boolean(session === null && authReady));
       setPendingInviteToken(null);
       setInviteRequiresPassword(false);
@@ -636,6 +672,26 @@ export default function App() {
     }
     const activeSession = session;
     const supabaseClient = client;
+    if (workspaceUserId.current !== activeSession.user.id) {
+      workspaceUserId.current = activeSession.user.id;
+      setHousehold(null);
+      setRole("member");
+      setMemberCount(0);
+      setRecipes([]);
+      setPlan(null);
+      setShoppingItems([]);
+      setPantryItems([]);
+      setArchivedShoppingLists([]);
+      setSelectedRecipe(null);
+      setCookingRecipe(null);
+      setEditorOpen(false);
+      setEditorRecipe(null);
+      setInviteOpen(false);
+      setView("home");
+      setError("");
+      setNotice("");
+      setWorkspaceReady(false);
+    }
     let active = true;
     setWorkspaceReady(false);
     setError("");
@@ -724,18 +780,19 @@ export default function App() {
           })).sort((a, b) => a.position - b.position),
         };
       });
-      const recipesWithImages = await Promise.all(cleanRecipes.map(async (recipe) => {
-        const imagePath = recipeImageStoragePath(recipe.image_url);
-        if (!imagePath) return { ...recipe, image_storage_path: null };
-        const { data: signedImage, error: imageError } = await client!
-          .storage.from(RECIPE_IMAGE_BUCKET).createSignedUrl(imagePath, 60 * 60);
-        if (imageError) throw imageError;
+      const imagePaths = cleanRecipes.map((recipe) => recipeImageStoragePath(recipe.image_url));
+      const signedImages = await createSignedImageUrlMap(
+        client!.storage.from(RECIPE_IMAGE_BUCKET),
+        imagePaths.filter((path): path is string => Boolean(path)),
+      );
+      const recipesWithImages = cleanRecipes.map((recipe, index) => {
+        const imagePath = imagePaths[index];
         return {
           ...recipe,
-          image_url: signedImage.signedUrl,
+          image_url: imagePath ? signedImages.get(imagePath) ?? null : recipe.image_url,
           image_storage_path: imagePath,
         };
-      }));
+      });
       if (active) setRecipes(recipesWithImages);
     }
     async function loadMembers() {
@@ -755,12 +812,13 @@ export default function App() {
           .order("name");
         if (pantryError) throw pantryError;
         const rows = (data ?? []) as unknown as Array<Omit<PantryItem, "image_url">>;
-        const items = await Promise.all(rows.map(async (item): Promise<PantryItem> => {
-          if (!item.image_path) return { ...item, image_url: null };
-          const { data: signedImage, error: imageError } = await client!
-            .storage.from(PANTRY_IMAGE_BUCKET).createSignedUrl(item.image_path, 60 * 60);
-          if (imageError) throw imageError;
-          return { ...item, image_url: signedImage.signedUrl };
+        const signedImages = await createSignedImageUrlMap(
+          client!.storage.from(PANTRY_IMAGE_BUCKET),
+          rows.map((item) => item.image_path).filter((path): path is string => Boolean(path)),
+        );
+        const items = rows.map((item): PantryItem => ({
+          ...item,
+          image_url: item.image_path ? signedImages.get(item.image_path) ?? null : null,
         }));
         if (active) setPantryItems(items);
       } catch (reason) {
@@ -789,6 +847,9 @@ export default function App() {
   useEffect(() => {
     if (!client || !household) return;
     let active = true;
+    setPlan(null);
+    setShoppingItems([]);
+    setLoadingPlan(true);
     async function loadPlan() {
       const { data, error: planError } = await client!
         .from("meal_plans")
@@ -812,7 +873,7 @@ export default function App() {
     }
     loadPlan()
       .catch((reason: unknown) => { if (active) setError(errorText(reason)); })
-      .finally(() => { if (active) setLoadingData(false); });
+      .finally(() => { if (active) setLoadingPlan(false); });
     return () => { active = false; };
   }, [client, household, weekStart, workspaceRevision]);
 
@@ -1550,7 +1611,7 @@ export default function App() {
       />
     );
   }
-  if (!workspaceReady) {
+  if (workspaceUserId.current !== session.user.id || !workspaceReady) {
     return <main className="loading-screen"><span className="brand-mark">m</span><p>Euer Haushalt wird geöffnet …</p></main>;
   }
   if (!household) {
@@ -1683,7 +1744,7 @@ export default function App() {
       <main className="page-content">
         {error && <div className="status-banner error-banner" role="alert"><CircleHelp size={17} /> {error}<button onClick={() => setError("")}>Schließen</button></div>}
         {notice && <div className="status-banner success-banner" role="status"><Check size={17} /> {notice}<button onClick={() => setNotice("")}>Schließen</button></div>}
-        {loadingData && <div className="loading-line"><span /> Daten werden aktualisiert …</div>}
+        {(loadingData || loadingPlan) && <div className="loading-line"><span /> Daten werden aktualisiert …</div>}
 
         {view === "home" && (
           <div className="home-page">
@@ -2085,6 +2146,8 @@ export default function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="recipe-editor-title"
+            ref={editorDialogRef}
+            tabIndex={-1}
             onClick={(event) => event.stopPropagation()}
           >
             <RecipeEditor

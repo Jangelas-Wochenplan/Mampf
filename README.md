@@ -13,10 +13,11 @@ Mampf is a private, invite-only dinner planner for one shared household. Members
    npm run dev
    ```
 
-4. Run the focused logic tests and production build:
+4. Run the test suite, lint checks, and production build:
 
    ```sh
    npm test
+   npm run lint
    npm run build
    ```
 
