@@ -1,6 +1,7 @@
 export interface RecipeCandidate {
   id: string;
   title: string;
+  category: string;
 }
 
 export interface RecipeUsage {
@@ -18,6 +19,16 @@ export interface GeneratedDay extends PlannedDay {
 }
 
 const RECENT_WINDOW_MS = 28 * 24 * 60 * 60 * 1000;
+
+export function isSundayOnlyRecipe(category: string): boolean {
+  return category
+    .split(",")
+    .some((value) => value.trim().toLocaleLowerCase("de-DE") === "sonntagsessen");
+}
+
+export function isSundayDate(date: string): boolean {
+  return new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
+}
 
 export function chooseRecipesForWeek(
   recipes: RecipeCandidate[],
@@ -39,9 +50,19 @@ export function chooseRecipesForWeek(
   return days.map((day) => {
     if (day.excluded || recipes.length === 0) return { ...day, recipeId: null };
 
-    const notRepeated = recipes.filter(({ id }) => !selectedThisWeek.has(id));
+    const sundayRecipes = recipes.filter(({ category }) => isSundayOnlyRecipe(category));
+    const eligibleRecipes = isSundayDate(day.date)
+      ? sundayRecipes.length > 0 ? sundayRecipes : recipes
+      : recipes.filter(({ category }) => !isSundayOnlyRecipe(category));
+    if (eligibleRecipes.length === 0) return { ...day, recipeId: null };
+
+    const notRepeated = eligibleRecipes.filter(({ id }) => !selectedThisWeek.has(id));
     const fresh = notRepeated.filter(({ id }) => !recentRecipeIds.has(id));
-    const candidates = fresh.length > 0 ? fresh : notRepeated.length > 0 ? notRepeated : recipes;
+    const candidates = fresh.length > 0
+      ? fresh
+      : notRepeated.length > 0
+        ? notRepeated
+        : eligibleRecipes;
     const index = Math.min(candidates.length - 1, Math.max(0, Math.floor(random() * candidates.length)));
     const chosen = candidates[index];
     selectedThisWeek.add(chosen.id);

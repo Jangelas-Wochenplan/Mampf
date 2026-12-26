@@ -32,7 +32,13 @@ import RecipeDetail from "./features/recipes/RecipeDetail";
 import RecipeArtwork from "./features/recipes/RecipeArtwork";
 import RecipeEditor, { type RecipePayload } from "./features/recipes/RecipeEditor";
 import { addDays, formatDateKey, formatQuantity, localDateKey, mondayOf } from "./lib/format";
-import { chooseRecipesForWeek, type PlannedDay, type RecipeUsage } from "./lib/meal-planning";
+import {
+  chooseRecipesForWeek,
+  isSundayDate,
+  isSundayOnlyRecipe,
+  type PlannedDay,
+  type RecipeUsage,
+} from "./lib/meal-planning";
 import { serializeMealPlan } from "./lib/meal-plan-payload";
 import { averageRating } from "./lib/ratings";
 import { comparePantryAvailability } from "./lib/pantry-matching";
@@ -884,7 +890,7 @@ export default function App() {
       if (recipes.length === 0) throw new Error("Lege zuerst ein paar Rezepte an.");
       const usage = await loadRecentUsage(weekStart);
       const excludedDates = new Set(plan?.plan_days.filter((day) => day.excluded).map((day) => day.day_date));
-      const candidates = recipes.map(({ id, title }) => ({ id, title }));
+      const candidates = recipes.map(({ id, title, category }) => ({ id, title, category }));
       const generated = chooseRecipesForWeek(
         candidates,
         weekDates(weekStart).map((day) => ({ ...day, excluded: excludedDates.has(day.date) })),
@@ -897,11 +903,13 @@ export default function App() {
   async function replaceMeal(dayDate: string) {
     await runAction(async () => {
       const currentDay = dayRows.find((day) => day.date === dayDate);
-      const candidates = recipes.filter((recipe) => recipe.id !== currentDay?.recipeId);
+      const isSunday = isSundayDate(dayDate);
+      const candidates = recipes.filter((recipe) => recipe.id !== currentDay?.recipeId
+        && (isSunday || !isSundayOnlyRecipe(recipe.category)));
       if (candidates.length === 0) throw new Error("Füge ein weiteres Rezept hinzu, um dieses Gericht zu ersetzen.");
       const usage = await loadRecentUsage(weekStart);
       const choice = chooseRecipesForWeek(
-        candidates.map(({ id, title }) => ({ id, title })),
+        candidates.map(({ id, title, category }) => ({ id, title, category })),
         [{ date: dayDate, excluded: false }],
         usage,
       )[0];
@@ -918,6 +926,11 @@ export default function App() {
 
   async function updatePlanDay(dayDate: string, patch: { excluded?: boolean; recipeId?: string | null }) {
     await runAction(async () => {
+      const isSunday = isSundayDate(dayDate);
+      const selectedRecipe = patch.recipeId ? recipesById.get(patch.recipeId) : undefined;
+      if (selectedRecipe && !isSunday && isSundayOnlyRecipe(selectedRecipe.category)) {
+        throw new Error("Gerichte der Kategorie „Sonntagsessen“ sind nur für Sonntage vorgesehen.");
+      }
       const updated = dayRows.map((day) => ({
         date: day.date,
         excluded: day.date === dayDate ? (patch.excluded ?? false) : day.excluded,
@@ -1843,7 +1856,15 @@ export default function App() {
                                   onChange={(event) => void updatePlanDay(day.date, { recipeId: event.target.value || null })}
                                 >
                                   <option value="">Gericht wählen …</option>
-                                  {recipes.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+                                  {recipes.map((item) => (
+                                    <option
+                                      key={item.id}
+                                      value={item.id}
+                                      disabled={!isSundayDate(day.date) && isSundayOnlyRecipe(item.category)}
+                                    >
+                                      {item.title}{!isSundayDate(day.date) && isSundayOnlyRecipe(item.category) ? " (nur Sonntag)" : ""}
+                                    </option>
+                                  ))}
                                 </select>
                                 <ChevronDown size={14} />
                               </label>
